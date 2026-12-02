@@ -2,8 +2,39 @@
 
 A cross-platform SIP (Session Initiation Protocol) client built for Flutter using C/Rust FFI.
 
-Web is supported as a compatibility target only. Since PJSIP cannot be
-compiled for web, the public SIP APIs are no-ops when running in a browser.
+## Web
+
+PJSIP cannot be compiled for web, so browsers use
+[JsSIP](https://jssip.net) (MIT) with the same Dart API: registration, calls,
+call states, and the microphone gain and level. The browser sends the
+microphone with WebRTC.
+
+The application must provide:
+
+- **The JsSIP file**, served as `jssip/jssip.min.js` next to the page's
+  `index.html` (with JsSIP's licence), so no CDN is required. Build it from
+  JsSIP 3.13.9 with [esbuild](https://esbuild.github.io):
+
+  ```sh
+  npm install --save-exact jssip@3.13.9 esbuild
+  npx esbuild node_modules/jssip/lib/JsSIP.js --bundle --format=iife     --global-name=JsSIP --platform=browser --minify --outfile=jssip.min.js
+  ```
+
+- **A SIP server that accepts SIP over WebSocket** at `/sip` on the address that
+  serves the page (`wss` when the page is secure), and that converts WebRTC audio
+  for the devices it calls. Sign in uses the same SIP account as on other
+  platforms.
+- A page on `https` or `localhost`, which browsers require for the microphone.
+
+Differences on web:
+
+- The browser asks for microphone permission when the first call starts.
+- Calls to the application are refused; only outgoing calls are supported.
+- `stunSrv` is ignored: calls go to the server's media relay, and waiting for a
+  distant STUN server could delay a call by tens of seconds.
+- A failed call is reported as `CallState.disconnected`, as on other platforms.
+- `getMicrophoneLevel` reads the microphone before gain, and is 0 when no call
+  uses it.
 
 ## Features
 

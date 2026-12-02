@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* Support the web target with JsSIP: registration, outgoing calls, call states
+  and the microphone gain and level. Applications serve `jssip/jssip.min.js`.
+
 ## [1.1.6]
 
 * Updated `pjsip-sys` dependency with support for up to 20 simultaneous calls
