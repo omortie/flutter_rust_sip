@@ -169,3 +169,12 @@ than `pjsua_conf_get_port_info`: bundled `pjsip-sys` binaries can have a differe
 `PJSUA_MAX_CONF_PORTS` than generated bindings, making that variable-size struct
 unsafe to pass across FFI. The value resets to unity on successful initialization;
 external native code changing gain directly is not reflected in this getter.
+
+## Prerecorded calls (native platforms)
+
+After setting up a SIP account, `SIPService.callWav(number, domain, path)` dials
+with a local mono, 16-bit PCM WAV file as the only outbound audio source. The
+player opens before dialing, waits for confirmed call media, plays once, and
+hangs up at the end of the file. The returned ID works with the normal call
+state stream and `hangup` method. Keep the local file available until that call
+disconnects. A file that PJSIP cannot open fails before any SIP call is placed.

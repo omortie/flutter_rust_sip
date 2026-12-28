@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_rust_sip/flutter_rust_sip.dart' as frs;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_sip/flutter_rust_sip.dart';
 import 'package:rxdart/subjects.dart' as rx;
 
@@ -63,12 +63,10 @@ class SIPService {
     OnIncommingCall incomingCallStrategy = OnIncommingCall.ignore,
     String stunSrv = 'stun.l.google.com:19302',
   }) async {
+    if (initialized == false) {
+      throw 'SIPService not initialized (err: $initializeErr)';
+    }
     try {
-      if (initialized == false) {
-        // we have tried but we couldn't initialize before
-        // so avoid initializing again
-        return Future.error('SIPService not initialized (err: $initializeErr)');
-      }
       if (initialized == true && _instance != null) {
         // already initialized
         return _instance!;
@@ -146,6 +144,12 @@ class SIPService {
       return Future.error(error.toString());
     }
   }
+
+  /// Dial with a local mono, 16-bit PCM WAV file instead of the microphone.
+  /// Keep the file available until the call disconnects. The remote party
+  /// hears the recording once after answering; the call then hangs up.
+  Future<int> callWav(String phoneNumber, String domain, String path) =>
+      sipApi.makeWavCall(phoneNumber: phoneNumber, domain: domain, path: path);
 
   Future<void> hangup(int callId) async {
     if (initialized == false) {

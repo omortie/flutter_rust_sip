@@ -60,6 +60,15 @@ pub async fn make_call(phone_number: String, domain: String) -> Result<i32, PJSU
     get_pjsip_worker().execute_sync(move || crate::core::managers::make_call(phone_number, domain))
 }
 
+/// Dial with a one-shot mono, 16-bit PCM WAV file in place of the microphone.
+pub fn make_wav_call(phone_number: String, domain: String, path: String) -> Result<i32, PJSUAError> {
+    require_audio_running()?;
+    get_pjsip_worker().execute_sync(move || {
+        require_audio_running()?;
+        crate::core::wav_call::make_call(&phone_number, &domain, &path)
+    })
+}
+
 pub fn hangup_call(call_id: i32) -> Result<(), PJSUAError> {
     get_pjsip_worker().execute_sync(move || crate::core::managers::hangup_call(call_id))
 }

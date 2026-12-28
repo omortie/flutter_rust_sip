@@ -84,6 +84,20 @@ class NativeSipApi implements SipApi {
   }
 
   @override
+  Future<int> makeWavCall({
+    required String phoneNumber,
+    required String domain,
+    required String path,
+  }) async {
+    await initialize();
+    return rust_api.makeWavCall(
+      phoneNumber: phoneNumber,
+      domain: domain,
+      path: path,
+    );
+  }
+
+  @override
   Future<void> hangupCall({required int callId}) async {
     await initialize();
     await rust_api.hangupCall(callId: callId);

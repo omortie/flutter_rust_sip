@@ -277,6 +277,9 @@ extern "C" fn on_incoming_call_ignore(
 }
 
 extern "C" fn on_call_media_state(call_id: pj_sys::pjsua_call_id) {
+    if super::wav_call::media_changed(call_id) {
+        return;
+    }
     let ci = unsafe {
         let mut ci: MaybeUninit<pj_sys::pjsua_call_info> = MaybeUninit::uninit();
         pj_sys::pjsua_call_get_info(call_id, ci.as_mut_ptr());
@@ -312,11 +315,12 @@ extern "C" fn on_call_state(call_id: pj_sys::pjsua_call_id, _: *mut pj_sys::pjsi
     // log ci
     debug!("Call info: {:?}", ci.last_status);
 
+    super::wav_call::state_changed(call_id, ci.state);
     // push update to the relevant call manager
     super::managers::push_call_state_update(call_id, ci);
 }
 
-pub fn make_call(phone_number: &str, domain: &str) -> Result<i32, PJSUAError> {
+pub fn make_call(phone_number: &str, domain: &str, user_data: usize) -> Result<i32, PJSUAError> {
     // TODO: Check Phone number isnt garbage string
     let call_extension: String = if phone_number.is_empty() {
         format!("sip:{}", domain)
@@ -335,15 +339,12 @@ pub fn make_call(phone_number: &str, domain: &str) -> Result<i32, PJSUAError> {
         Ok(x) => x,
     };
 
-    let call_extension_myptr = call_extension_c_string_ok.into_raw();
     let call_extension_pj_str_t = pj_sys::pj_str_t {
         slen: len as _,
-        ptr: call_extension_myptr,
+        ptr: call_extension_c_string_ok.as_ptr().cast_mut(),
     };
     let ptr_call_extension_pj_str_t = &call_extension_pj_str_t as *const _;
 
-    let user_data_null: *mut ::std::os::raw::c_void =
-        &mut 0 as *mut _ as *mut ::std::os::raw::c_void;
     let opt = 0 as *mut pj_sys::pjsua_call_setting;
     let mut call_id: pj_sys::pjsua_call_id = 0;
     let make_call_restult = unsafe {
@@ -351,7 +352,7 @@ pub fn make_call(phone_number: &str, domain: &str) -> Result<i32, PJSUAError> {
             0,
             ptr_call_extension_pj_str_t,
             opt,
-            user_data_null,
+            user_data as *mut std::ffi::c_void,
             0 as *mut pj_sys::pjsua_msg_data,
             &mut call_id,
         )
