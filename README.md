@@ -175,6 +175,8 @@ external native code changing gain directly is not reflected in this getter.
 After setting up a SIP account, `SIPService.callWav(number, domain, path)` dials
 with a local mono, 16-bit PCM WAV file as the only outbound audio source. The
 player opens before dialing, waits for confirmed call media, plays once, and
-hangs up at the end of the file. The returned ID works with the normal call
-state stream and `hangup` method. Keep the local file available until that call
-disconnects. A file that PJSIP cannot open fails before any SIP call is placed.
+hangs up at the end of the file. A WAV call can run without microphone access.
+If the answered call cannot send audio for five seconds, it reports an error
+and hangs up. The returned ID works with the normal call state stream and
+`hangup` method. Keep the local file available until that call disconnects.
+A file that PJSIP cannot open fails before any SIP call is placed.

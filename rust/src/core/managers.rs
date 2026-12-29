@@ -186,6 +186,7 @@ pub fn make_call(
     phone_number: String,
     domain: String,
 ) -> Result<i32, crate::core::types::PJSUAError> {
+    crate::core::helpers::restore_live_sound()?;
     let call_id = crate::core::helpers::make_call(&phone_number, &domain, 0)?;
     track_outgoing_call(call_id);
     Ok(call_id)

@@ -280,18 +280,62 @@ extern "C" fn on_call_media_state(call_id: pj_sys::pjsua_call_id) {
     if super::wav_call::media_changed(call_id) {
         return;
     }
-    let ci = unsafe {
-        let mut ci: MaybeUninit<pj_sys::pjsua_call_info> = MaybeUninit::uninit();
-        pj_sys::pjsua_call_get_info(call_id, ci.as_mut_ptr());
-        ci.assume_init()
-    };
+    super::pj_worker::get_pjsip_worker().execute(move || connect_live_audio(call_id));
+}
+
+fn connect_live_audio(call_id: pj_sys::pjsua_call_id) {
+    if unsafe { pj_sys::pjsua_get_state() } != pj_sys::pjsua_state_PJSUA_STATE_RUNNING
+        || super::wav_call::call_token(call_id) != 0
+    {
+        return;
+    }
+
+    let mut ci = MaybeUninit::<pj_sys::pjsua_call_info>::uninit();
+    if unsafe { pj_sys::pjsua_call_get_info(call_id, ci.as_mut_ptr()) } != 0 {
+        return;
+    }
+    let ci = unsafe { ci.assume_init() };
 
     if ci.media_status == pj_sys::pjsua_call_media_status_PJSUA_CALL_MEDIA_ACTIVE {
+        if let Err(error) = restore_live_sound() {
+            log::warn!("Could not restore audio for call {call_id}: {error:?}");
+            return;
+        }
         unsafe {
             pj_sys::pjsua_conf_connect(ci.conf_slot, 0);
             pj_sys::pjsua_conf_connect(0, ci.conf_slot);
         }
     }
+}
+
+// A WAV-only call may have selected PJSIP's hardware-free conference clock.
+// Restore the physical device before dialing or connecting a live call.
+pub fn restore_live_sound() -> Result<(), PJSUAError> {
+    let mut capture = 0;
+    unsafe { pj_sys::pjsua_get_snd_dev(&mut capture, std::ptr::null_mut()) };
+    if capture != pj_sys::pjsua_snd_dev_id_PJSUA_SND_NULL_DEV {
+        return Ok(());
+    }
+
+    let status = unsafe {
+        pj_sys::pjsua_set_snd_dev(
+            pj_sys::PJMEDIA_AUD_DEFAULT_CAPTURE_DEV,
+            pj_sys::PJMEDIA_AUD_DEFAULT_PLAYBACK_DEV,
+        )
+    };
+    if status == 0 {
+        return Ok(());
+    }
+
+    // Opening the physical device can stop the null clock before it fails.
+    // Restore the clock so existing WAV calls can keep playing.
+    let clock_status = unsafe { pj_sys::pjsua_set_null_snd_dev() };
+    if clock_status != 0 {
+        log::warn!("Could not restore WAV clock (PJSIP {clock_status})");
+    }
+    Err(PJSUAError::CallCreationError(format!(
+        "Could not open live audio device (PJSIP {status})"
+    )))
 }
 
 extern "C" fn on_reg_state2(acc_id: pj_sys::pjsua_acc_id, _info: *mut pj_sys::pjsua_reg_info) {
