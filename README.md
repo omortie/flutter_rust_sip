@@ -44,6 +44,8 @@ Differences on web:
 
 ## Getting Started
 
+Requires Flutter 3.50.3 or newer (Dart 3.14.3 or newer).
+
 ### Dependencies
 
 Install Flutter, the Rust toolchain pinned in `rust/rust-toolchain.toml`, and
@@ -123,26 +125,19 @@ sudo apt install cmake build-essential ninja-build clang libclang-dev pkg-config
 
 #### Android
 
-Android builds currently use a Linux host, the Android SDK/NDK, and a compatible
-Flutter/Gradle toolchain. The example was validated with Flutter 3.44.8, JDK 17,
-and NDK 28.2.13676358; its current Gradle setup is incompatible with Flutter
-3.50.3.
+Android builds require a Linux host with the Android SDK and NDK installed.
+The native build hook uses the NDK selected by Flutter for cross-compilation
+and for bundling `libc++_shared.so`; no home-directory environment file is
+required. Target your Android device and build the example with `flutter run`.
 
-Set `ANDROID_NDK_HOME` to an installed NDK and select your device or emulator
-using `flutter devices`:
-
-```sh
-export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/28.2.13676358"
-cd example
-flutter pub get
-flutter run -d emulator-5554
-```
-
-Replace `emulator-5554` with your device ID. Alternatively, put an absolute
-`ANDROID_NDK_HOME` path in `$HOME/cross_build.env`; an explicit environment
-variable takes precedence. The hook passes the selected NDK to Cargo and
-bundles its `libc++_shared.so` with the app. Android bindgen targets API level
-35 by default (`ANDROID_API_LEVEL`).
+The Android plugin supplies the Java VM to PJSIP before SIP initialization.
+Standard Flutter apps register it automatically; custom Flutter engines must
+register `FlutterRustSipPlugin` before initializing SIP. PJSIP needs this even
+for registration because its Android UUID generator uses Java. The current
+bundled Android PJSIP library supports four concurrent accounts. Further
+registration attempts return a readable account-creation error rather than
+aborting the app. Each registration attempt that creates an account consumes a
+slot even if the server later rejects the registration.
 
 To run the native bridge integration tests on the emulator, from `example/`:
 
@@ -195,6 +190,35 @@ The native smoke test exercises the asset hook, strict bridge initialization,
 and error serialization without opening a SIP account or an audio device.
 It requires the platform's PJSIP build dependencies listed above. It does not
 verify live calls or microphone delivery.
+
+If the host FRB filename loader cannot find the hook-built library, set
+`FRB_DART_LOAD_EXTERNAL_LIBRARY_NATIVE_LIB_DIR` to the directory containing the
+native asset's shared library (reported by the build hook). Version and
+content-hash checks should remain enabled.
+
+Run the native registration test separately because PJSUA has process-global
+state and the regular unit tests require it to be stopped:
+
+```sh
+cargo +1.93.1 test --locked --lib registers_accounts_and_reports_invalid_uri -- --ignored --test-threads=1
+```
+
+This uses a loopback UDP registrar to exercise a Digest challenge, anonymous
+registration, repeated account creation/deletion, and invalid input. It uses
+the null sound device and requires no SIP credentials or external server.
+A host test does not confirm Android ABI compatibility; the Android example
+must also be tested on a device with its packaged native libraries.
+
+With an Android emulator running, test the packaged libraries and registration
+callbacks through the Flutter bridge:
+
+```sh
+cd example
+flutter test integration_test/account_registration_test.dart -d emulator-5554
+```
+
+The test starts its registrar inside the Android app and covers authenticated
+and anonymous registration, repeated account creation, and invalid input.
 
 ## Project Structure
 

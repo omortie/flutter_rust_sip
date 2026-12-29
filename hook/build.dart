@@ -4,8 +4,10 @@ import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 import 'package:native_toolchain_rust/native_toolchain_rust.dart';
 
-const _pkgConfigSysrootx8664EnvVar = 'PKG_CONFIG_SYSROOT_DIR_x86_64_linux_android';
-const _pkgConfigSysrootAarch64EnvVar = 'PKG_CONFIG_SYSROOT_DIR_aarch64_linux_android';
+const _pkgConfigSysrootx8664EnvVar =
+    'PKG_CONFIG_SYSROOT_DIR_x86_64_linux_android';
+const _pkgConfigSysrootAarch64EnvVar =
+    'PKG_CONFIG_SYSROOT_DIR_aarch64_linux_android';
 const _androidNDKHomeEnvVar = 'ANDROID_NDK_HOME';
 
 class Env {
@@ -17,7 +19,8 @@ class Env {
     // read cwd .env
     _env = Platform.environment.map((key, value) => MapEntry(key, value));
     // find $HOME/frtp_build.env file
-    final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
+    final home =
+        Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
     final file = File('$home/cross_build.env');
     // coverage:ignore-start
     if (file.existsSync()) {
@@ -25,7 +28,9 @@ class Env {
       for (final line in lines) {
         int index = line.indexOf("=");
         if (index != -1) {
-          _env[line.substring(0, index).trim()] = line.substring(index + 1).trim();
+          _env[line.substring(0, index).trim()] = line
+              .substring(index + 1)
+              .trim();
         }
       }
     }
@@ -66,9 +71,20 @@ void main(List<String> args) async {
     // Read environment variables from `$HOME/cross_build.env` because hooks
     // filter the process environment: https://github.com/dart-lang/native/issues/2623
     final envFile = Env.instance;
-    final ndkHome = Platform.environment[_androidNDKHomeEnvVar] ??
-        envFile.getString(_androidNDKHomeEnvVar);
-    final ndkPrebuiltRoot = '$ndkHome/toolchains/llvm/prebuilt/linux-x86_64';
+    final codeConfig = input.config.code;
+    final compiler = codeConfig.cCompiler?.compiler;
+    // Flutter's compiler is under <ndk>/toolchains/llvm/prebuilt/<host>/bin.
+    // Use that NDK for bindgen, compilation, and C++ runtime packaging so a
+    // stale cross_build.env cannot select a different or missing toolchain.
+    final compilerRoot = codeConfig.targetOS == OS.android && compiler != null
+        ? File.fromUri(compiler).parent.parent
+        : null;
+    final ndkHome = compilerRoot != null
+        ? compilerRoot.parent.parent.parent.parent.path
+        : Platform.environment[_androidNDKHomeEnvVar] ??
+              envFile.getString(_androidNDKHomeEnvVar);
+    final ndkPrebuiltRoot =
+        compilerRoot?.path ?? '$ndkHome/toolchains/llvm/prebuilt/linux-x86_64';
     final pkgConfigSysrootDir = '$ndkPrebuiltRoot/sysroot';
 
     await RustBuilder(
@@ -79,12 +95,10 @@ void main(List<String> args) async {
         _pkgConfigSysrootx8664EnvVar: pkgConfigSysrootDir,
         _pkgConfigSysrootAarch64EnvVar: pkgConfigSysrootDir,
         if (envFile.getString('PJSIP_SYS_PREBUILT_DIR').isNotEmpty)
-          'PJSIP_SYS_PREBUILT_DIR':
-              envFile.getString('PJSIP_SYS_PREBUILT_DIR'),
+          'PJSIP_SYS_PREBUILT_DIR': envFile.getString('PJSIP_SYS_PREBUILT_DIR'),
       },
     ).run(input: input, output: output);
 
-    final codeConfig = input.config.code;
     if (codeConfig.targetOS == OS.android) {
       final ndkArchDir = switch (codeConfig.targetArchitecture) {
         Architecture.arm64 => 'aarch64-linux-android',

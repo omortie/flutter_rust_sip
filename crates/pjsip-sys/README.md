@@ -87,15 +87,15 @@ an emulator, run `flutter pub get` in `example/`, then run:
 
 ```sh
 cd example
-ANDROID_NDK_HOME=/absolute/path/to/installed/ndk \
-  flutter test --no-pub integration_test/native_bridge_test.dart -d emulator-5554
+flutter test --no-pub integration_test/native_bridge_test.dart -d emulator-5554
 ```
 
-Use the device ID reported by `flutter devices`. This was validated with
-Flutter 3.44.8, JDK 17, NDK 28.2.13676358, and an Android 17 x86_64 emulator.
-The example's current Gradle setup is incompatible with Flutter 3.50.3.
-An explicit `ANDROID_NDK_HOME` takes precedence over `cross_build.env`, and the
-hook passes it to Cargo so bindgen and bundled libc++ use the selected NDK.
+Use the device ID reported by `flutter devices`. The project requires Flutter
+3.50.3 / Dart 3.14.3 or newer, with updated Android Gradle tooling. Android 17
+x86_64 registration was validated with that SDK and NDK 30.0.16248370. The hook
+uses Flutter's selected compiler to locate the NDK and passes it to Cargo so
+bindgen and bundled libc++ use the same toolchain. `ANDROID_NDK_HOME` (then
+`cross_build.env`) is the fallback when no Android compiler is supplied.
 The integration test checks native library loading, bridge compatibility, and
 native error handling; it does not register an account or place a call.
 
