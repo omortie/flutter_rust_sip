@@ -6,20 +6,50 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_sip/flutter_rust_sip.dart';
 import 'package:rxdart/subjects.dart' as rx;
 
+/// Manages a shared SIP stack, registration status, and active call updates.
+///
+/// Use [SIPService.init] to obtain the initialized singleton, then
+/// [registerAccount] before [call] or [callWav]. The service refreshes native
+/// outgoing call heartbeats once a second and tracks calls in [callIds].
 class SIPService {
+  /// Latest known state of each tracked call, keyed by local call ID.
+  ///
+  /// Disconnected calls are removed when their state update arrives.
   final Map<int, CallInfo> callIds = {};
+
+  /// Shared call updates that replay the latest event to new listeners.
   late rx.BehaviorSubject<CallInfo> callStateBroadcast;
+
+  /// Broadcast stream of call state changes used to maintain [callIds].
   late Stream<CallInfo> callStream;
+
+  /// Broadcast stream of account registration status updates.
   late Stream<AccountInfo> accountStream;
 
+  /// Initialization status: null before any attempt, true on success.
+  ///
+  /// False after initialization fails or [dispose] is called.
   static bool? initialized;
   static SIPService? _instance;
+
+  /// Error text from the last failed initialization attempt, if any.
   static String? initializeErr;
+
+  /// Local account ID, available after [registerAccount] succeeds.
   late int accountID;
+
+  /// Registrar host and optional port saved by [registerAccount].
   late String registrarUri;
+
+  /// Whether the latest account event matches [accountID] with status code 200.
   bool registered = false;
+
+  /// Most recent error recorded by an account or call operation, if any.
   String? error;
 
+  /// Attaches stream listeners to an already initialized SIP stack.
+  ///
+  /// Prefer [SIPService.init], which also initializes SIP and caches the service.
   SIPService() {
     // connect to update streams
     callStream = registerCallStream().asBroadcastStream();
@@ -58,6 +88,15 @@ class SIPService {
     });
   }
 
+  /// Starts SIP and returns the shared service, reusing it if initialized.
+  ///
+  /// On native platforms [localPort] selects the SIP transport port,
+  /// [incomingCallStrategy] defaults to ignoring incoming calls, and [stunSrv]
+  /// configures STUN. Web ignores these settings and refuses incoming calls.
+  ///
+  /// A failed initialization is remembered; subsequent attempts complete with
+  /// [initializeErr] instead of retrying. Disposal also prevents reinitializing
+  /// through this method.
   static Future<SIPService> init({
     int localPort = 5060,
     OnIncommingCall incomingCallStrategy = OnIncommingCall.ignore,
@@ -94,6 +133,9 @@ class SIPService {
     }
   }
 
+  /// Stops heartbeats, closes [callStateBroadcast], and shuts down SIP.
+  ///
+  /// Stop meter polling and cancel application stream subscriptions first.
   Future<void> dispose() async {
     initialized = false;
     await callStateBroadcast.close();
@@ -101,6 +143,11 @@ class SIPService {
     debugPrint('SIPService disposed');
   }
 
+  /// Registers [username] and [password] at the registrar host [uri].
+  ///
+  /// [uri] may include a port and must omit `sip:`. Saves and returns [accountID]
+  /// and stores [registrarUri]. The returned ID indicates account creation;
+  /// observe [accountStream] or [registered] for registration success.
   Future<int> registerAccount({
     required String uri,
     required String username,
@@ -129,6 +176,10 @@ class SIPService {
     }
   }
 
+  /// Calls `sip:phoneNumber@domain` using the microphone and returns its ID.
+  ///
+  /// Register an account first. Observe [callStateBroadcast] for call progress;
+  /// returning an ID does not mean the remote party answered.
   Future<int> call(String phoneNumber, String domain) async {
     if (initialized == false) {
       error = 'SIPService not initialized';
@@ -151,6 +202,9 @@ class SIPService {
   Future<int> callWav(String phoneNumber, String domain, String path) =>
       sipApi.makeWavCall(phoneNumber: phoneNumber, domain: domain, path: path);
 
+  /// Hangs up [callId] and removes it from [callIds] on success.
+  ///
+  /// Errors are saved in [error] and forwarded to the caller.
   Future<void> hangup(int callId) async {
     if (initialized == false) {
       error = 'SIPService not initialized';
