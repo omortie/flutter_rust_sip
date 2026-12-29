@@ -46,7 +46,11 @@ Differences on web:
 
 ### Dependencies
 
-- <https://github.com/omortie/pjsip-sys>
+PJSIP bindings are included in `crates/pjsip-sys`. Native builds download and
+cache prebuilt PJSIP libraries from this repository's GitHub releases; they do
+not compile PJSIP or require a separate binding repository/submodule.
+See [PJSIP release assets](crates/pjsip-sys/README.md) for the upload checklist,
+supported artifact names, and offline archive configuration.
 
 Linux: Make sure that these packages are installed on your system
 
@@ -143,6 +147,7 @@ verify live calls or microphone delivery.
 
 - `lib/` - Flutter/Dart code
 - `rust/` - Rust SIP core
+- `crates/pjsip-sys/` - PJSIP bindings, pinned headers, and prebuilt library downloader
 - `example/` - A simple example of using SIP lib in Flutter
 
 ### Acknowledgement
