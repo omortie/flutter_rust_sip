@@ -1,0 +1,25 @@
+[package]
+version = "0.0.3"
+name = "pjsip-sys"
+description = "Rust binding to PJSIP"
+edition = "2018"
+
+[lib]
+name = "pjsip"
+path = "src/lib.rs"
+# Upstream C documentation contains indented prose that rustdoc treats as Rust.
+doctest = false
+
+[build-dependencies]
+bindgen = "0.72.1"
+reqwest = { version = "0.12", features = ["blocking"] }
+zip = "2.1"
+sha2 = "0.10"
+
+[[test]]
+name = "prebuilt"
+path = "build_support.rs"
+
+[dev-dependencies]
+zip = "2.1"
+sha2 = "0.10"
