@@ -3,29 +3,50 @@ extern crate pjsip as pj;
 use log::debug;
 
 use crate::core::types::PJSUAError;
-use std::{ffi::CString};
+use std::ffi::CString;
 
-pub fn make_pj_str_t(input: String) -> Result<pj::pj_str_t, PJSUAError> {
-        let len = input.len();
-    let input_c_string = CString::new(input.clone());
-    match input_c_string {
-        Err(_x) => {
-            let err_message: String = [
-                "Could not use input value: '".to_string(),
-                input,
-                "' Contained Null Byte".to_string(),
-            ]
-            .concat();
-            return Err(PJSUAError::InputValueError(err_message));
+/// Owns the backing buffer of a borrowed PJSIP string. Keep this value alive
+/// until the native call has copied the string into its own pool.
+pub(crate) struct PjString(CString);
+
+impl PjString {
+    pub(crate) fn new(input: impl AsRef<str>) -> Result<Self, PJSUAError> {
+        CString::new(input.as_ref()).map(Self).map_err(|_| {
+            // Inputs may contain credentials; never echo their contents.
+            PJSUAError::InputValueError("Input contained a null byte".into())
+        })
+    }
+
+    pub(crate) fn as_pj_str(&self) -> pj::pj_str_t {
+        pj::pj_str_t {
+            ptr: self.0.as_ptr() as *mut _,
+            slen: self.0.as_bytes().len() as _,
         }
-        Ok(c_string) => {
-            let input_ptr = c_string.into_raw();
-            // If memory leak, This line below may be the fix
-            // let _ = unsafe{CString::from_raw(input_ptr)};
-            return Ok(pj::pj_str_t {
-                slen: len as _,
-                ptr: input_ptr,
-            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pj_string_keeps_utf8_buffer_alive_and_uses_byte_length() {
+        for value in ["", "alice", "café"] {
+            let owner = PjString::new(value).unwrap();
+            let borrowed = owner.as_pj_str();
+            assert_eq!(borrowed.slen as usize, value.len());
+            assert_eq!(pj_str_to_string(borrowed), value);
+            assert_eq!(unsafe { *borrowed.ptr.add(value.len()) }, 0);
+        }
+    }
+
+    #[test]
+    fn rejects_null_bytes_without_disclosing_credentials() {
+        match PjString::new("secret\0password") {
+            Err(PJSUAError::InputValueError(message)) => {
+                assert_eq!(message, "Input contained a null byte");
+            }
+            _ => panic!("expected input validation error"),
         }
     }
 }
@@ -41,14 +62,12 @@ pub fn pj_str_to_string(p: pj::pj_str_t) -> String {
 
 pub fn error_exit(err_msg: &str) {
     debug!("Exiting PJSUA {}", err_msg);
-    let err_cstring = CString::new("Error Here")
-        .expect("CString::new failed");
+    let err_cstring = CString::new("Error Here").expect("CString::new failed");
     let err = err_cstring.as_ptr();
-    
-    let thisfile_cstring = CString::new("main.rs")
-        .expect("CString::new failed");
+
+    let thisfile_cstring = CString::new("main.rs").expect("CString::new failed");
     let thisfile = thisfile_cstring.as_ptr();
-    
+
     unsafe { pj::pjsua_perror(thisfile, err, 2) };
     unsafe { pj::pjsua_destroy() };
     unsafe { pj::exit(1) };

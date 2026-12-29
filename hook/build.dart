@@ -66,9 +66,16 @@ void main(List<String> args) async {
     // Read environment variables from `$HOME/cross_build.env` because hooks
     // filter the process environment: https://github.com/dart-lang/native/issues/2623
     final envFile = Env.instance;
+    final codeConfig = input.config.code;
     final ndkHome = envFile.getString(_androidNDKHomeEnvVar);
     final ndkPrebuiltRoot = '$ndkHome/toolchains/llvm/prebuilt/linux-x86_64';
-    final pkgConfigSysrootDir = '$ndkPrebuiltRoot/sysroot';
+    // Use the NDK selected by Flutter for both compilation and packaging. An
+    // old cross_build.env can otherwise point libc++_shared at a different NDK.
+    final compiler = codeConfig.cCompiler?.compiler;
+    final pkgConfigSysrootDir =
+        codeConfig.targetOS == OS.android && compiler != null
+        ? '${File.fromUri(compiler).parent.parent.path}/sysroot'
+        : '$ndkPrebuiltRoot/sysroot';
 
     await RustBuilder(
       assetName: 'flutter_rust_sip',
@@ -79,7 +86,6 @@ void main(List<String> args) async {
       },
     ).run(input: input, output: output);
 
-    final codeConfig = input.config.code;
     if (codeConfig.targetOS == OS.android) {
       final ndkArchDir = switch (codeConfig.targetArchitecture) {
         Architecture.arm64 => 'aarch64-linux-android',

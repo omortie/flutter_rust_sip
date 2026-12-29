@@ -1,0 +1,1 @@
+-keep class dev.omortie.flutterrustsip.FlutterRustSipPlugin { native <methods>; }

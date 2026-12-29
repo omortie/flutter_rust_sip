@@ -18,7 +18,8 @@ platforms:
 
 
 environment:
-  sdk: ^3.10.0
+  sdk: ^3.14.3
+  flutter: '>=3.50.3'
 
 dependencies:
   flutter:
@@ -46,3 +47,10 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.omortie.flutterrustsip
+        pluginClass: FlutterRustSipPlugin

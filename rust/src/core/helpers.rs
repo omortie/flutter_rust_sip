@@ -3,7 +3,6 @@
 
 extern crate pjsip as pj_sys;
 
-use std::convert::TryInto;
 use std::ffi::CString;
 use std::mem::MaybeUninit;
 
@@ -11,11 +10,15 @@ use log::debug;
 
 use crate::{
     core::types::{LogLevel, OnIncommingCall, PJSUAError, TransportMode},
-    utils::{error_exit, make_pj_str_t},
+    utils::{error_exit, PjString},
 };
 
 // GLOBAL VARS
 static REALM_GLOBAL: &'static str = "*";
+
+#[cfg(test)]
+#[path = "registration_tests.rs"]
+mod registration_tests;
 
 pub fn ensure_pj_thread_registered() {
     thread_local! {
@@ -65,6 +68,11 @@ pub fn initialize_pjsua(
 }
 
 pub fn init(incomming_call_behaviour: OnIncommingCall, stun_srv: String, log_level: LogLevel) -> Result<i8, PJSUAError> {
+    #[cfg(target_os = "android")]
+    crate::android::require_java_vm()?;
+
+    let stun_srv_str = PjString::new(&stun_srv)?;
+
     // Create PJSUA instance
     let status = unsafe { pj_sys::pjsua_create() };
     if status != pj_sys::pj_constants__PJ_SUCCESS as i32 {
@@ -86,9 +94,10 @@ pub fn init(incomming_call_behaviour: OnIncommingCall, stun_srv: String, log_lev
     cfg_ref.cb.on_call_state = Some(on_call_state);
     cfg_ref.cb.on_reg_state2 = Some(on_reg_state2);
 
-    let stun_srv_str = make_pj_str_t(stun_srv)?;
-    cfg_ref.stun_srv_cnt = 1;
-    cfg_ref.stun_srv[0] = stun_srv_str;
+    if !stun_srv.is_empty() {
+        cfg_ref.stun_srv_cnt = 1;
+        cfg_ref.stun_srv[0] = stun_srv_str.as_pj_str();
+    }
 
     // pjsua_logging_config
     let mut log_cfg = MaybeUninit::<pj_sys::pjsua_logging_config>::zeroed();
@@ -161,99 +170,58 @@ pub fn start_pjsua() -> Result<i8, PJSUAError> {
 }
 
 pub fn account_setup(uri: String, username: String, password: String) -> Result<i32, PJSUAError> {
-    debug!("ACCOUNT SETUP");
+    if unsafe { pj_sys::pjsua_get_state() } != pj_sys::pjsua_state_PJSUA_STATE_RUNNING {
+        return Err(PJSUAError::InitializationError("PJSUA is not running".into()));
+    }
 
-    let mut acc_cfg = unsafe {
-        let mut acc_cfg: Box<MaybeUninit<pj_sys::pjsua_acc_config>> =
-            Box::new(MaybeUninit::zeroed());
-        pj_sys::pjsua_acc_config_default(acc_cfg.as_mut_ptr());
-        acc_cfg
-    };
-    let acc_cfg_ref = unsafe { &mut *acc_cfg.as_mut_ptr() };
-
-    let reg_uri: String = format!("sip:{}", uri);
-
-    let reg_uri_pj_str_t = match make_pj_str_t(reg_uri) {
-        Err(x) => return Err(x),
-        Ok(y) => y,
-    };
-
-    // Setting members of the struct
-
-    acc_cfg_ref.reg_uri = reg_uri_pj_str_t;
-
-    // check if username and password provided
-    if !username.is_empty() && !password.is_empty() {
-        let acc_id: String = format!("sip:{}@{}", username, uri);
-
-        let acc_id_pj_str_t = match make_pj_str_t(acc_id) {
-            Err(x) => return Err(x),
-            Ok(y) => y,
-        };
-        acc_cfg_ref.id = acc_id_pj_str_t;
-
-        debug!(
-            "Setting Credentials for Account: {} with username: {}",
-            uri, username
-        );
-        let realm: String = REALM_GLOBAL.to_owned();
-        let scheme: String = "Digest".to_string();
-        let username: String = username;
-        let data: String = password;
-
-        let realm_pj_str_t = match make_pj_str_t(realm) {
-            Err(x) => return Err(x),
-            Ok(y) => y,
-        };
-        let scheme_pj_str_t = match make_pj_str_t(scheme) {
-            Err(x) => return Err(x),
-            Ok(y) => y,
-        };
-        let username_pj_str_t = match make_pj_str_t(username) {
-            Err(x) => return Err(x),
-            Ok(y) => y,
-        };
-        let data_pj_str_t = match make_pj_str_t(data) {
-            Err(x) => return Err(x),
-            Ok(y) => y,
-        };
-
-        // configuring credentials to work with SIP servers
-        acc_cfg_ref.cred_count = 1;
-        acc_cfg_ref.cred_info[0].realm = realm_pj_str_t;
-        acc_cfg_ref.cred_info[0].scheme = scheme_pj_str_t;
-        acc_cfg_ref.cred_info[0].username = username_pj_str_t;
-        acc_cfg_ref.cred_info[0].data_type =
-            pj_sys::pjsip_cred_data_type_PJSIP_CRED_DATA_PLAIN_PASSWD
-                .try_into()
-                .unwrap();
-        acc_cfg_ref.cred_info[0].data = data_pj_str_t;
+    let authenticated = !username.is_empty() && !password.is_empty();
+    let reg_uri = PjString::new(format!("sip:{}", uri))?;
+    let identity = PjString::new(if authenticated {
+        format!("sip:{}@{}", username, uri)
     } else {
-        // empty account id using only uri without username part
-        let acc_id: String = format!("sip:{}", uri);
-        let acc_id_pj_str_t = match make_pj_str_t(acc_id) {
-            Err(x) => return Err(x),
-            Ok(y) => y,
-        };
-        acc_cfg_ref.id = acc_id_pj_str_t;
+        format!("sip:{}", uri)
+    })?;
+    let realm = PjString::new(REALM_GLOBAL)?;
+    let scheme = PjString::new("Digest")?;
+    let username = PjString::new(username)?;
+    let password = PjString::new(password)?;
 
-        acc_cfg_ref.cred_count = 0;
+    // Defaults contain self-referential header lists, so initialize at the
+    // final heap address and do not move the config out of this allocation.
+    let mut acc_cfg = Box::new(MaybeUninit::<pj_sys::pjsua_acc_config>::zeroed());
+    unsafe { pj_sys::pjsua_acc_config_default(acc_cfg.as_mut_ptr()); }
+    let acc_cfg_ref = unsafe { &mut *acc_cfg.as_mut_ptr() };
+    acc_cfg_ref.reg_uri = reg_uri.as_pj_str();
+    acc_cfg_ref.id = identity.as_pj_str();
+
+    if authenticated {
+        acc_cfg_ref.cred_count = 1;
+        acc_cfg_ref.cred_info[0].realm = realm.as_pj_str();
+        acc_cfg_ref.cred_info[0].scheme = scheme.as_pj_str();
+        acc_cfg_ref.cred_info[0].username = username.as_pj_str();
+        acc_cfg_ref.cred_info[0].data_type =
+            pj_sys::pjsip_cred_data_type_PJSIP_CRED_DATA_PLAIN_PASSWD as _;
+        acc_cfg_ref.cred_info[0].data = password.as_pj_str();
     }
 
     let mut acc_id_out = MaybeUninit::<pj_sys::pjsua_acc_id>::uninit();
-    let acc_add_status = unsafe {
+    // PJSUA duplicates the config and credentials into its account pool before
+    // returning. All PjString owners above must remain alive through this call.
+    let status = unsafe {
         pj_sys::pjsua_acc_add(
             acc_cfg.as_ptr(),
-            pj_sys::pj_constants__PJ_TRUE.try_into().unwrap(),
+            pj_sys::pj_constants__PJ_TRUE as _,
             acc_id_out.as_mut_ptr(),
         )
     };
-    let acc_id = unsafe { acc_id_out.assume_init() };
-
-    debug!("Status of pjsua Acc add : {}, account ID: {}", acc_add_status, acc_id);
-    if acc_add_status != pj_sys::pj_constants__PJ_SUCCESS as i32 {
-        return Err(PJSUAError::AccountCreationError("Error Adding Account".to_string()));
+    if status != pj_sys::pj_constants__PJ_SUCCESS as i32 {
+        return Err(PJSUAError::AccountCreationError(format!(
+            "Error adding account (PJSIP {status})"
+        )));
     }
+    // The output ID is only initialized on success.
+    let acc_id = unsafe { acc_id_out.assume_init() };
+    debug!("Added PJSUA account {}", acc_id);
     Ok(acc_id)
 }
 
@@ -340,11 +308,13 @@ pub fn restore_live_sound() -> Result<(), PJSUAError> {
 
 extern "C" fn on_reg_state2(acc_id: pj_sys::pjsua_acc_id, _info: *mut pj_sys::pjsua_reg_info) {
     // Query current account info to see registration status/code
-    let ai = unsafe {
-        let mut ai: MaybeUninit<pj_sys::pjsua_acc_info> = MaybeUninit::uninit();
-        pj_sys::pjsua_acc_get_info(acc_id, ai.as_mut_ptr());
-        ai.assume_init()
-    };
+    let mut ai = MaybeUninit::<pj_sys::pjsua_acc_info>::uninit();
+    let status = unsafe { pj_sys::pjsua_acc_get_info(acc_id, ai.as_mut_ptr()) };
+    if status != pj_sys::pj_constants__PJ_SUCCESS as i32 {
+        log::warn!("Could not read registration status for account {} (PJSIP {})", acc_id, status);
+        return;
+    }
+    let ai = unsafe { ai.assume_init() };
     debug!("Registration update: acc_id={}, status={}", acc_id, ai.status);
     // Push registration status update to AccountManager stream
     super::managers::push_account_status_update(acc_id, ai.status);

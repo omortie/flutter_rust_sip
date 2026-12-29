@@ -37,6 +37,7 @@ pub fn init_pjsua(
 }
 
 pub fn account_setup(uri: String, username: String, password: String) -> Result<i32, PJSUAError> {
+    require_pjsua_running()?;
     get_pjsip_worker()
         .execute_sync(move || crate::core::managers::account_setup(uri, username, password))
 }
@@ -62,9 +63,9 @@ pub async fn make_call(phone_number: String, domain: String) -> Result<i32, PJSU
 
 /// Dial with a one-shot mono, 16-bit PCM WAV file in place of the microphone.
 pub fn make_wav_call(phone_number: String, domain: String, path: String) -> Result<i32, PJSUAError> {
-    require_audio_running()?;
+    require_pjsua_running()?;
     get_pjsip_worker().execute_sync(move || {
-        require_audio_running()?;
+        require_pjsua_running()?;
         crate::core::wav_call::make_call(&phone_number, &domain, &path)
     })
 }
@@ -80,9 +81,9 @@ pub fn destroy_pjsua() -> Result<i8, PJSUAError> {
 /// Capture gain shared by every call. 0 mutes, 1 is unity, 4 is maximum.
 pub fn set_microphone_gain(gain: f64) -> Result<(), PJSUAError> {
     validate_microphone_gain(gain)?;
-    require_audio_running()?;
+    require_pjsua_running()?;
     get_pjsip_worker().execute_sync(move || {
-        require_audio_running()?;
+        require_pjsua_running()?;
         let status = unsafe { pjsip::pjsua_conf_adjust_rx_level(0, gain as f32) };
         check_audio_status(status)?;
         MICROPHONE_GAIN.store(gain.to_bits(), Ordering::Relaxed);
@@ -92,9 +93,9 @@ pub fn set_microphone_gain(gain: f64) -> Result<(), PJSUAError> {
 
 /// Last gain successfully applied through this API; unity after initialization.
 pub fn get_microphone_gain() -> Result<f64, PJSUAError> {
-    require_audio_running()?;
+    require_pjsua_running()?;
     get_pjsip_worker().execute_sync(|| {
-        require_audio_running()?;
+        require_pjsua_running()?;
         Ok(f64::from_bits(MICROPHONE_GAIN.load(Ordering::Relaxed)))
     })
 }
@@ -102,9 +103,9 @@ pub fn get_microphone_gain() -> Result<f64, PJSUAError> {
 /// Latest microphone input level, normalized to 0..1. Poll during active media
 /// (e.g. every 100 ms). This is capture input, never remote speaker output.
 pub fn get_microphone_level() -> Result<f64, PJSUAError> {
-    require_audio_running()?;
+    require_pjsua_running()?;
     get_pjsip_worker().execute_sync(|| {
-        require_audio_running()?;
+        require_pjsua_running()?;
         let mut level = 0;
         let status =
             unsafe { pjsip::pjsua_conf_get_signal_level(0, std::ptr::null_mut(), &mut level) };
@@ -113,7 +114,7 @@ pub fn get_microphone_level() -> Result<f64, PJSUAError> {
     })
 }
 
-fn require_audio_running() -> Result<(), PJSUAError> {
+fn require_pjsua_running() -> Result<(), PJSUAError> {
     if unsafe { pjsip::pjsua_get_state() } != pjsip::pjsua_state_PJSUA_STATE_RUNNING {
         return Err(PJSUAError::InitializationError(
             "PJSUA is not running".into(),
@@ -159,5 +160,13 @@ mod microphone_tests {
         assert!(get_microphone_level().is_err());
         assert!(get_microphone_gain().is_err());
         assert!(set_microphone_gain(1.0).is_err());
+    }
+
+    #[test]
+    fn account_setup_before_initialization_returns_error() {
+        assert!(matches!(
+            account_setup("127.0.0.1".into(), "alice".into(), "secret".into()),
+            Err(PJSUAError::InitializationError(_))
+        ));
     }
 }
