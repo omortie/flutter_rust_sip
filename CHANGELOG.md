@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## [1.1.7]
 
+* Add the ability to play a wave file through a call
 * Include `pjsip-sys` and its pinned headers in the workspace. Keep using
   prebuilt PJSIP libraries, downloaded from this repository's releases with
   checksum verification and a local archive option for offline builds.
