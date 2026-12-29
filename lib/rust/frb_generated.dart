@@ -71,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get nativeSymbolPrefix => 'flutter_rust_sip_';
 
   @override
-  int get rustContentHash => 1572163504;
+  int get rustContentHash => 893463324;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -109,6 +109,12 @@ abstract class RustLibApi extends BaseApi {
   Future<int> crateApiSimpleMakeCall({
     required String phoneNumber,
     required String domain,
+  });
+
+  Future<int> crateApiSimpleMakeWavCall({
+    required String phoneNumber,
+    required String domain,
+    required String path,
   });
 
   Future<void> crateApiSimpleMarkCallAlive({required int callId});
@@ -393,6 +399,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<int> crateApiSimpleMakeWavCall({
+    required String phoneNumber,
+    required String domain,
+    required String path,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          try {
+            sse_encode_String(phoneNumber, serializer);
+            sse_encode_String(domain, serializer);
+            sse_encode_String(path, serializer);
+          } catch (_) {
+            serializer.dispose();
+            rethrow;
+          }
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: sse_decode_pjsua_error,
+        ),
+        constMeta: kCrateApiSimpleMakeWavCallConstMeta,
+        argValues: [phoneNumber, domain, path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSimpleMakeWavCallConstMeta => const TaskConstMeta(
+    debugName: "make_wav_call",
+    argNames: ["phoneNumber", "domain", "path"],
+  );
+
+  @override
   Future<void> crateApiSimpleMarkCallAlive({required int callId}) {
     return handler.executeNormal(
       NormalTask(
@@ -407,7 +454,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 10,
             port: port_,
           );
         },
@@ -442,7 +489,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 10,
+              funcId: 11,
               port: port_,
             );
           },
@@ -482,7 +529,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 11,
+              funcId: 12,
               port: port_,
             );
           },
@@ -520,7 +567,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 13,
             port: port_,
           );
         },

@@ -26,6 +26,12 @@ abstract interface class SipApi {
 
   Future<int> makeCall({required String phoneNumber, required String domain});
 
+  Future<int> makeWavCall({
+    required String phoneNumber,
+    required String domain,
+    required String path,
+  });
+
   Future<void> hangupCall({required int callId});
 
   /// Global capture gain: 0 mutes, 1 is unity, maximum 4.

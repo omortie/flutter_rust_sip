@@ -184,6 +184,13 @@ class WebSipApi implements SipApi {
   }
 
   @override
+  Future<int> makeWavCall({
+    required String phoneNumber,
+    required String domain,
+    required String path,
+  }) async => throw UnsupportedError('Native WAV calls are unavailable on web');
+
+  @override
   Future<void> hangupCall({required int callId}) async {
     final session = _calls[callId]?.session;
     if (session == null) {

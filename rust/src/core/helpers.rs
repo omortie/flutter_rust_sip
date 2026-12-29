@@ -277,18 +277,65 @@ extern "C" fn on_incoming_call_ignore(
 }
 
 extern "C" fn on_call_media_state(call_id: pj_sys::pjsua_call_id) {
-    let ci = unsafe {
-        let mut ci: MaybeUninit<pj_sys::pjsua_call_info> = MaybeUninit::uninit();
-        pj_sys::pjsua_call_get_info(call_id, ci.as_mut_ptr());
-        ci.assume_init()
-    };
+    if super::wav_call::media_changed(call_id) {
+        return;
+    }
+    super::pj_worker::get_pjsip_worker().execute(move || connect_live_audio(call_id));
+}
+
+fn connect_live_audio(call_id: pj_sys::pjsua_call_id) {
+    if unsafe { pj_sys::pjsua_get_state() } != pj_sys::pjsua_state_PJSUA_STATE_RUNNING
+        || super::wav_call::call_token(call_id) != 0
+    {
+        return;
+    }
+
+    let mut ci = MaybeUninit::<pj_sys::pjsua_call_info>::uninit();
+    if unsafe { pj_sys::pjsua_call_get_info(call_id, ci.as_mut_ptr()) } != 0 {
+        return;
+    }
+    let ci = unsafe { ci.assume_init() };
 
     if ci.media_status == pj_sys::pjsua_call_media_status_PJSUA_CALL_MEDIA_ACTIVE {
+        if let Err(error) = restore_live_sound() {
+            log::warn!("Could not restore audio for call {call_id}: {error:?}");
+            return;
+        }
         unsafe {
             pj_sys::pjsua_conf_connect(ci.conf_slot, 0);
             pj_sys::pjsua_conf_connect(0, ci.conf_slot);
         }
     }
+}
+
+// A WAV-only call may have selected PJSIP's hardware-free conference clock.
+// Restore the physical device before dialing or connecting a live call.
+pub fn restore_live_sound() -> Result<(), PJSUAError> {
+    let mut capture = 0;
+    unsafe { pj_sys::pjsua_get_snd_dev(&mut capture, std::ptr::null_mut()) };
+    if capture != pj_sys::pjsua_snd_dev_id_PJSUA_SND_NULL_DEV {
+        return Ok(());
+    }
+
+    let status = unsafe {
+        pj_sys::pjsua_set_snd_dev(
+            pj_sys::PJMEDIA_AUD_DEFAULT_CAPTURE_DEV,
+            pj_sys::PJMEDIA_AUD_DEFAULT_PLAYBACK_DEV,
+        )
+    };
+    if status == 0 {
+        return Ok(());
+    }
+
+    // Opening the physical device can stop the null clock before it fails.
+    // Restore the clock so existing WAV calls can keep playing.
+    let clock_status = unsafe { pj_sys::pjsua_set_null_snd_dev() };
+    if clock_status != 0 {
+        log::warn!("Could not restore WAV clock (PJSIP {clock_status})");
+    }
+    Err(PJSUAError::CallCreationError(format!(
+        "Could not open live audio device (PJSIP {status})"
+    )))
 }
 
 extern "C" fn on_reg_state2(acc_id: pj_sys::pjsua_acc_id, _info: *mut pj_sys::pjsua_reg_info) {
@@ -312,11 +359,12 @@ extern "C" fn on_call_state(call_id: pj_sys::pjsua_call_id, _: *mut pj_sys::pjsi
     // log ci
     debug!("Call info: {:?}", ci.last_status);
 
+    super::wav_call::state_changed(call_id, ci.state);
     // push update to the relevant call manager
     super::managers::push_call_state_update(call_id, ci);
 }
 
-pub fn make_call(phone_number: &str, domain: &str) -> Result<i32, PJSUAError> {
+pub fn make_call(phone_number: &str, domain: &str, user_data: usize) -> Result<i32, PJSUAError> {
     // TODO: Check Phone number isnt garbage string
     let call_extension: String = if phone_number.is_empty() {
         format!("sip:{}", domain)
@@ -335,15 +383,12 @@ pub fn make_call(phone_number: &str, domain: &str) -> Result<i32, PJSUAError> {
         Ok(x) => x,
     };
 
-    let call_extension_myptr = call_extension_c_string_ok.into_raw();
     let call_extension_pj_str_t = pj_sys::pj_str_t {
         slen: len as _,
-        ptr: call_extension_myptr,
+        ptr: call_extension_c_string_ok.as_ptr().cast_mut(),
     };
     let ptr_call_extension_pj_str_t = &call_extension_pj_str_t as *const _;
 
-    let user_data_null: *mut ::std::os::raw::c_void =
-        &mut 0 as *mut _ as *mut ::std::os::raw::c_void;
     let opt = 0 as *mut pj_sys::pjsua_call_setting;
     let mut call_id: pj_sys::pjsua_call_id = 0;
     let make_call_restult = unsafe {
@@ -351,7 +396,7 @@ pub fn make_call(phone_number: &str, domain: &str) -> Result<i32, PJSUAError> {
             0,
             ptr_call_extension_pj_str_t,
             opt,
-            user_data_null,
+            user_data as *mut std::ffi::c_void,
             0 as *mut pj_sys::pjsua_msg_data,
             &mut call_id,
         )

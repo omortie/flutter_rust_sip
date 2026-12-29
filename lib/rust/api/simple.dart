@@ -47,6 +47,17 @@ Future<int> makeCall({required String phoneNumber, required String domain}) =>
       domain: domain,
     );
 
+/// Dial with a one-shot mono, 16-bit PCM WAV file in place of the microphone.
+Future<int> makeWavCall({
+  required String phoneNumber,
+  required String domain,
+  required String path,
+}) => RustLib.instance.api.crateApiSimpleMakeWavCall(
+  phoneNumber: phoneNumber,
+  domain: domain,
+  path: path,
+);
+
 Future<void> hangupCall({required int callId}) =>
     RustLib.instance.api.crateApiSimpleHangupCall(callId: callId);
 

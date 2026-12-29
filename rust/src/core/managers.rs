@@ -125,6 +125,17 @@ pub fn push_call_state_update(call_id: pj_sys::pjsua_call_id, ci: pj_sys::pjsua_
     }
 }
 
+pub fn push_call_error(call_id: i32, message: String) {
+    let manager = CALL_MANAGER.lock().expect("CALL_MANAGER lock poisoned").clone();
+    if let Some(manager) = manager {
+        manager.push_event(CallInfo {
+            call_id,
+            call_url: String::new(),
+            state: CallState::Error(message),
+        });
+    }
+}
+
 pub fn push_account_status_update(_acc_id: i32, status_code: pj_sys::pjsip_status_code) {
     debug!("Preparing to push account status update: acc_id={}, status_code={}", _acc_id, status_code);
 
@@ -175,7 +186,14 @@ pub fn make_call(
     phone_number: String,
     domain: String,
 ) -> Result<i32, crate::core::types::PJSUAError> {
-    crate::core::helpers::make_call(&phone_number, &domain).map(|call_id| {
+    crate::core::helpers::restore_live_sound()?;
+    let call_id = crate::core::helpers::make_call(&phone_number, &domain, 0)?;
+    track_outgoing_call(call_id);
+    Ok(call_id)
+}
+
+pub fn track_outgoing_call(call_id: i32) {
+    {
         let mut call_registry = CALL_REGISTRY.lock().expect("CALL_REGISTRY lock poisoned");
         call_registry.insert(
             call_id,
@@ -183,8 +201,10 @@ pub fn make_call(
                 last_live_mark: std::time::SystemTime::now(),
             },
         );
-        call_id
-    })
+    }
+    if unsafe { pj_sys::pjsua_call_is_active(call_id) } == 0 {
+        remove_call_from_registry(call_id);
+    }
 }
 
 pub fn hangup_call(call_id: i32) -> Result<(), crate::core::types::PJSUAError> {
@@ -204,6 +224,7 @@ pub fn account_setup(
 pub fn destroy_pjsua() -> Result<i8, crate::core::types::PJSUAError> {
     crate::core::helpers::hangup_calls();
     crate::core::helpers::destroy_pjsua().inspect(|_| {
+        super::wav_call::clear_players();
         let mut call_registry = CALL_REGISTRY.lock().expect("CALL_REGISTRY lock poisoned");
         call_registry.clear();
         info!("Cleared call registry on PJSUA destroy");

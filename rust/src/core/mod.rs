@@ -3,6 +3,7 @@ pub mod types;
 pub mod dart_types;
 pub mod managers;
 pub mod pj_worker;
+pub(crate) mod wav_call;
 
 use log::debug;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
