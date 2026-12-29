@@ -96,7 +96,10 @@ The Android plugin supplies the Java VM to PJSIP before SIP initialization.
 Standard Flutter apps register it automatically; custom Flutter engines must
 register `FlutterRustSipPlugin` before initializing SIP. PJSIP needs this even
 for registration because its Android UUID generator uses Java. The current
-bundled Android PJSIP library supports four concurrent accounts.
+bundled Android PJSIP library supports four concurrent accounts. Further
+registration attempts return a readable account-creation error rather than
+aborting the app. Each registration attempt that creates an account consumes a
+slot even if the server later rejects the registration.
 
 ## Regenerating the Rust/Dart bridge
 

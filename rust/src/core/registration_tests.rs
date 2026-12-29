@@ -147,4 +147,28 @@ fn registers_accounts_and_reports_invalid_uri() {
         ),
         Err(PJSUAError::InputValueError(_))
     ));
+
+    // Exhaust the native slots, reject further requests without entering the
+    // aborting C function, then verify freeing one slot permits another account.
+    let mut accounts = Vec::new();
+    for _ in 0..ACCOUNT_LIMIT {
+        accounts
+            .push(account_setup(registrar.address.clone(), String::new(), String::new()).unwrap());
+    }
+    for _ in 0..3 {
+        match account_setup(registrar.address.clone(), String::new(), String::new()) {
+            Err(PJSUAError::AccountCreationError(message)) => {
+                assert!(
+                    message.contains(&format!("all {} account slots are in use", ACCOUNT_LIMIT))
+                );
+            }
+            other => panic!("expected capacity error, got {:?}", other),
+        }
+        assert_eq!(unsafe { pj_sys::pjsua_acc_get_count() }, ACCOUNT_LIMIT);
+    }
+    assert_eq!(unsafe { pj_sys::pjsua_acc_del(accounts.pop().unwrap()) }, 0);
+    accounts.push(account_setup(registrar.address.clone(), String::new(), String::new()).unwrap());
+    for account in accounts {
+        assert_eq!(unsafe { pj_sys::pjsua_acc_del(account) }, 0);
+    }
 }

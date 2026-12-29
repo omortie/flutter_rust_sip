@@ -4,6 +4,7 @@ import 'package:flutter_rust_sip/flutter_rust_sip.dart' as frs;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_sip/flutter_rust_sip.dart';
+import 'package:flutter_rust_sip/rust/core/types.dart' show PJSUAError;
 import 'package:rxdart/subjects.dart' as rx;
 
 class SIPService {
@@ -124,8 +125,8 @@ class SIPService {
       return accountID;
     } catch (e) {
       debugPrint('Error registering account: $e');
-      error = e.toString();
-      return Future.error(error.toString());
+      error = e is PJSUAError ? e.field0 : e.toString();
+      return Future.error(error!);
     }
   }
 

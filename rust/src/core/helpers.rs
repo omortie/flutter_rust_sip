@@ -16,6 +16,14 @@ use crate::{
 // GLOBAL VARS
 static REALM_GLOBAL: &'static str = "*";
 
+// The bundled Android archives have four account slots even though the
+// generated headers report PJSUA_MAX_ACC=8. Match the binary, not those headers:
+// pjsua_acc_add asserts (and aborts) when its native account array is full.
+#[cfg(target_os = "android")]
+const ACCOUNT_LIMIT: u32 = 4;
+#[cfg(not(target_os = "android"))]
+const ACCOUNT_LIMIT: u32 = pj_sys::PJSUA_MAX_ACC;
+
 #[cfg(test)]
 #[path = "registration_tests.rs"]
 mod registration_tests;
@@ -172,6 +180,14 @@ pub fn start_pjsua() -> Result<i8, PJSUAError> {
 pub fn account_setup(uri: String, username: String, password: String) -> Result<i32, PJSUAError> {
     if unsafe { pj_sys::pjsua_get_state() } != pj_sys::pjsua_state_PJSUA_STATE_RUNNING {
         return Err(PJSUAError::InitializationError("PJSUA is not running".into()));
+    }
+
+    // Account creation runs on the single PJSIP worker, so another request
+    // cannot consume the last slot between this check and pjsua_acc_add.
+    if unsafe { pj_sys::pjsua_acc_get_count() } >= ACCOUNT_LIMIT {
+        return Err(PJSUAError::AccountCreationError(format!(
+            "Cannot register another SIP account: all {ACCOUNT_LIMIT} account slots are in use. Restart the app before registering another account."
+        )));
     }
 
     let authenticated = !username.is_empty() && !password.is_empty();

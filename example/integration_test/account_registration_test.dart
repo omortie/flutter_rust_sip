@@ -83,6 +83,24 @@ void main() {
         }
         expect(registrar.challenges, greaterThanOrEqualTo(3));
         expect(registrar.authorizedRequests, greaterThanOrEqualTo(3));
+        const capacityMessage =
+            'Cannot register another SIP account: all 4 account slots are in use. '
+            'Restart the app before registering another account.';
+        for (var attempt = 0; attempt < 3; attempt++) {
+          await expectLater(
+            sip.accountSetup(
+              uri: registrar.uri,
+              username: 'alice',
+              password: 'test-password',
+            ),
+            throwsA(const PJSUAError.accountCreationError(capacityMessage)),
+          );
+        }
+        // A subsequent native call must still work after repeated rejections.
+        expect(await sip.getMicrophoneGain(), 1.0);
+        debugPrint(
+          'Account limit returned a readable error; app remains alive',
+        );
         debugPrint(
           'Registration checks passed: ${registrar.challenges} challenges, '
           '${registrar.authorizedRequests} authenticated requests, '
