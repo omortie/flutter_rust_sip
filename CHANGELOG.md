@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* Include `pjsip-sys` and its pinned headers in the workspace. Keep using
+  prebuilt PJSIP libraries, downloaded from this repository's releases with
+  checksum verification and a local archive option for offline builds.
 * Support the web target with JsSIP: registration, outgoing calls, call states
   and the microphone gain and level. Applications serve `jssip/jssip.min.js`.
 

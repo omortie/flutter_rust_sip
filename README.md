@@ -46,25 +46,63 @@ Differences on web:
 
 ### Dependencies
 
-- <https://github.com/omortie/pjsip-sys>
+Install Flutter, the Rust toolchain pinned in `rust/rust-toolchain.toml`, and
+the native tools required by your platform. Native binding generation requires
+Clang/libclang.
 
-Linux: Make sure that these packages are installed on your system
+#### Bundled PJSIP bindings and prebuilt libraries
 
-- crypto
-- z
-- asound (on arch it is called `alsa-lib`)
-- ssl
-- uuid
-- cmake
-- ninja
-- clang
-- pkgconfig
-- gtk
+The Rust FFI bindings for [PJSIP](https://pjsip.org/) are maintained here in
+[`crates/pjsip-sys`](crates/pjsip-sys), with pinned upstream headers. Bindings
+are generated with [bindgen](https://rust-lang.github.io/rust-bindgen/) and
+exposed to the Rust SIP core as the `pjsip` library.
+
+**There is no dependency on the separate `omortie/pjsip-sys` repository.**
+You do not need to clone it, initialize submodules, or compile PJSIP. During a
+native build, the local crate:
+
+1. Selects a prebuilt PJSIP ZIP for the target platform and architecture.
+2. Downloads it and `SHA256SUMS` from this repository's
+   [`pre-compiled` release](https://github.com/omortie/flutter_rust_sip/releases/tag/pre-compiled).
+3. Verifies its SHA-256 checksum, extracts the static libraries, and caches the
+   archive under Cargo's build output directory for subsequent builds.
+4. Generates Rust bindings from the bundled headers and links the libraries.
+
+Your application and Rust code still compile normally. PJSIP itself is supplied
+as prebuilt libraries. The release assets used by this setup are:
+
+| Platform | Architecture | Prebuilt ZIP |
+| --- | --- | --- |
+| Linux (GNU) | x86_64 | `x86_64-pc-linux-gnu.zip` |
+| Android | ARM64 | `aarch64-unknown-linux-android.zip` |
+| Android | x86_64 | `x86_64-pc-linux-android.zip` |
+| Windows (MSVC) | x86_64 | `x86_64-x64-vc14-Release.zip` |
+
+Linux x86_64 and an Android x86_64 emulator have been validated. Windows and
+Android ARM64 have not been tested as part of this consolidation. macOS and iOS
+prebuilts are not configured. Web uses JsSIP as described above.
+
+For offline builds, place the target ZIP and `SHA256SUMS` in a local directory:
+
+```sh
+PJSIP_SYS_PREBUILT_DIR=/absolute/path/to/release-assets \
+  cargo +1.93.1 check --locked
+```
+
+For Flutter, put that setting in `$HOME/cross_build.env`, because the native
+asset hook filters custom process environment variables. Rust dependencies
+must also be cached for a completely offline build. See the
+[PJSIP maintenance guide](crates/pjsip-sys/README.md) for release uploads, cache
+management, header/configuration provenance, and native smoke tests.
 
 #### Ubuntu
 
-```
-sudo apt install cmake build-essential ninja-build clang pkg-config libgtk-3-dev openssl libssl-dev libasound2-dev
+Linux builds need OpenSSL, zlib, ALSA, UUID, and GTK development libraries in
+addition to the build tools:
+
+```sh
+sudo apt install cmake build-essential ninja-build clang libclang-dev pkg-config \
+  libgtk-3-dev libssl-dev zlib1g-dev libasound2-dev uuid-dev
 ```
 
 ### Build the example
@@ -85,16 +123,35 @@ sudo apt install cmake build-essential ninja-build clang pkg-config libgtk-3-dev
 
 #### Android
 
-For building cross-compile for Android you need:
+Android builds currently use a Linux host, the Android SDK/NDK, and a compatible
+Flutter/Gradle toolchain. The example was validated with Flutter 3.44.8, JDK 17,
+and NDK 28.2.13676358; its current Gradle setup is incompatible with Flutter
+3.50.3.
 
-- Linux host
-- A `.env` file in your home directory at `$HOME/cross_compile.env` containing `ANDROID_NDK_HOME` environment variable eg.:
+Set `ANDROID_NDK_HOME` to an installed NDK and select your device or emulator
+using `flutter devices`:
 
-```env
-ANDROID_NDK_HOME=/home/mortie/Android/Sdk/ndk/29.0.14206865
+```sh
+export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/28.2.13676358"
+cd example
+flutter pub get
+flutter run -d emulator-5554
 ```
 
-then just target your Android device and build the example like any other Flutter application
+Replace `emulator-5554` with your device ID. Alternatively, put an absolute
+`ANDROID_NDK_HOME` path in `$HOME/cross_build.env`; an explicit environment
+variable takes precedence. The hook passes the selected NDK to Cargo and
+bundles its `libc++_shared.so` with the app. Android bindgen targets API level
+35 by default (`ANDROID_API_LEVEL`).
+
+To run the native bridge integration tests on the emulator, from `example/`:
+
+```sh
+flutter test --no-pub integration_test/native_bridge_test.dart -d emulator-5554
+```
+
+These tests verify library loading, bridge compatibility, and native error
+handling. They do not register a SIP account or place a call.
 
 ## Regenerating the Rust/Dart bridge
 
@@ -143,12 +200,17 @@ verify live calls or microphone delivery.
 
 - `lib/` - Flutter/Dart code
 - `rust/` - Rust SIP core
+- `crates/pjsip-sys/` - PJSIP bindings, pinned headers, and prebuilt library downloader
 - `example/` - A simple example of using SIP lib in Flutter
 
 ### Acknowledgement
 
-used [sip-phone-rs](https://github.com/Charles-Schleich/sip-phone-rs) sources as helper inspiration
-used [pjsip-sys](https://github.com/omortie/pjsip-sys) as the base Rust binding
+- [sip-phone-rs](https://github.com/Charles-Schleich/sip-phone-rs) provided helper inspiration.
+- The local PJSIP bindings were originally imported from
+  [pjsip-sys](https://github.com/omortie/pjsip-sys); that repository is credited
+  for its original work and is no longer a build dependency.
+- The vendored PJSIP headers retain their upstream copyright notices and
+  [licence](crates/pjsip-sys/pjproject/COPYING).
 
 ## Microphone controls (native platforms)
 

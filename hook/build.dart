@@ -66,7 +66,8 @@ void main(List<String> args) async {
     // Read environment variables from `$HOME/cross_build.env` because hooks
     // filter the process environment: https://github.com/dart-lang/native/issues/2623
     final envFile = Env.instance;
-    final ndkHome = envFile.getString(_androidNDKHomeEnvVar);
+    final ndkHome = Platform.environment[_androidNDKHomeEnvVar] ??
+        envFile.getString(_androidNDKHomeEnvVar);
     final ndkPrebuiltRoot = '$ndkHome/toolchains/llvm/prebuilt/linux-x86_64';
     final pkgConfigSysrootDir = '$ndkPrebuiltRoot/sysroot';
 
@@ -74,8 +75,12 @@ void main(List<String> args) async {
       assetName: 'flutter_rust_sip',
       cratePath: 'rust',
       extraCargoEnvironmentVariables: {
+        if (ndkHome.isNotEmpty) _androidNDKHomeEnvVar: ndkHome,
         _pkgConfigSysrootx8664EnvVar: pkgConfigSysrootDir,
         _pkgConfigSysrootAarch64EnvVar: pkgConfigSysrootDir,
+        if (envFile.getString('PJSIP_SYS_PREBUILT_DIR').isNotEmpty)
+          'PJSIP_SYS_PREBUILT_DIR':
+              envFile.getString('PJSIP_SYS_PREBUILT_DIR'),
       },
     ).run(input: input, output: output);
 
