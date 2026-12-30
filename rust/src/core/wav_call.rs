@@ -89,7 +89,7 @@ fn create_player(path: &str, token: usize) -> Result<pj::pjsua_player_id, PJSUAE
     let status = unsafe {
         pj::pjsua_player_create(
             &filename,
-            pj::pjmedia_file_player_option_PJMEDIA_FILE_NO_LOOP,
+            pj::pjmedia_file_player_option_PJMEDIA_FILE_NO_LOOP as _,
             &mut player,
         )
     };
